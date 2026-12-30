@@ -1,3 +1,3 @@
-# Pelea de Amigos
+# Fight Kombat
 
-Juego hecho para jugar entre amigos, en el navegador y con mando. Se abre en https://abeiyx.github.io/pelea-de-amigos/
+Juego hecho para jugar entre amigos, en el navegador y con mando.
