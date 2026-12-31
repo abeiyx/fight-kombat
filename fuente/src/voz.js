@@ -1,0 +1,19 @@
+/* ================= Chat de voz =================
+   Cada uno envía su micrófono a quien creó la sala, y ese ordenador mezcla y reparte: a cada cual le llegan todos menos él mismo. */
+import{NET}from'./net.js';
+export const VZ={on:0,mic:null,err:'',L:[],cb:null};let C=null,own=null,ownA=null;const IN=new Map;
+const ctx=()=>{if(!C)C=new(window.AudioContext||window.webkitAudioContext)();if(C.state==='suspended')C.resume();return C};
+const med=n=>{const a=C.createAnalyser();a.fftSize=512;n.connect(a);return{a,b:new Uint8Array(512),v:0}},niv=m=>{if(!m)return 0;m.a.getByteTimeDomainData(m.b);let s=0;for(const v of m.b){const q=(v-128)/128;s+=q*q}const r=Math.sqrt(s/512);m.v=Math.max(r,m.v*.86);return m.v};
+/* el reparto se rehace cuando entra alguien o cambia un micrófono */
+function mezcla(){if(NET.role!=='host'){const h=NET.host;if(h&&h.tx)h.tx.sender.replaceTrack(VZ.mic&&VZ.on?VZ.mic.getAudioTracks()[0]:null).catch(()=>{});return}ctx();for(const p of NET.peers){if(!p.tx)continue;if(!p.dst){p.dst=C.createMediaStreamDestination();p.tx.sender.replaceTrack(p.dst.stream.getAudioTracks()[0]).catch(()=>{})}for(const[q,e]of IN){try{e.n.disconnect(p.dst)}catch(x){}if(q!==p&&NET.peers.includes(q))e.n.connect(p.dst)}if(own){try{own.disconnect(p.dst)}catch(x){}if(VZ.on)own.connect(p.dst)}}}
+/* en las salas abiertas a cualquiera no se oye a nadie hasta que tú enciendes la voz */let OI=1;export const oir=v=>{v=v?1:0;if(v===OI)return;OI=v;for(const e of IN.values()){if(NET.role==='host'){try{e.n.disconnect(C.destination)}catch(x){}if(OI)e.n.connect(C.destination)}else e.au.muted=!OI}};
+NET.voz=(p,track)=>{const st=new MediaStream([track]),au=new Audio;au.srcObject=st;au.autoplay=true;const e={au};if(NET.role==='host'){ctx();/* sin un reproductor delante, Chrome no deja pasar el sonido que llega de fuera */au.muted=true;e.n=C.createMediaStreamSource(st);e.m=med(e.n);if(OI)e.n.connect(C.destination)}else{au.muted=!OI;ctx();e.n=C.createMediaStreamSource(st);e.m=med(e.n)}const go=()=>au.play().catch(()=>{for(const e of['pointerdown','keydown'])addEventListener(e,go,{once:true})});go();IN.set(p,e);mezcla()};
+VZ.est=()=>[C&&C.state,own?niv(ownA):-1,...[...IN.values()].map(e=>+niv(e.m).toFixed(4)+' '+e.au.paused)];
+export const vozEntra=()=>mezcla();
+export const vozSale=p=>{const e=IN.get(p);if(e){try{e.n.disconnect()}catch(x){}e.au.srcObject=null;IN.delete(p)}};
+export async function micro(v){if(v===undefined)v=!VZ.on;VZ.err='';if(v&&!VZ.mic){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){VZ.err='Este navegador no deja usar el micrófono aquí. Prueba desde el enlace de la web.';VZ.cb&&VZ.cb();return}try{VZ.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){VZ.err=e.name==='NotFoundError'?'No encuentro ningún micrófono.':'El navegador no tiene permiso para usar el micrófono.';VZ.on=0;VZ.cb&&VZ.cb();return}ctx();own=C.createMediaStreamSource(VZ.mic);ownA=med(own)}VZ.on=v?1:0;if(VZ.mic&&!v){/* al apagarlo se suelta de verdad: se apaga también el aviso del navegador */VZ.mic.getTracks().forEach(t=>t.stop());VZ.mic=null;try{own.disconnect()}catch(x){}own=ownA=null}mezcla();VZ.cb&&VZ.cb()}
+/* quién está hablando: lo mide quien creó la sala y se lo cuenta a los demás */
+let tH=0,uH='';export function oye(ts){if(NET.role!=='host'||ts-tH<120)return null;tH=ts;const L=[];if(VZ.on&&niv(ownA)>.022)L.push(0);for(const[p,e]of IN)if(niv(e.m)>.022)L.push(p.n);const k=L.join();if(k===uH)return null;uH=k;VZ.L=L;return L}
+export function vozFin(){if(VZ.on||VZ.mic)micro(false);for(const p of[...IN.keys()])vozSale(p);VZ.L=[];uH=''}
+
+/* si el navegador ha dormido el sonido, cualquier tecla o clic lo despierta */for(const e of['keydown','pointerdown'])addEventListener(e,()=>{if(C&&C.state==='suspended')C.resume()});
